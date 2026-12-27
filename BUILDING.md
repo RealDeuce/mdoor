@@ -73,9 +73,12 @@ and a shell launching the SSH listener. CI also runs it against the unpacked
 Linux tarball to verify the shared library path.
 
 The sharing test starts two DOS guests with a single game directory and
-separate Mystic node directories. It checks DOS open modes, overlapping
-and adjacent byte-range locks, shared writes and lock release after both
-normal exit and hangup.
+separate Mystic node directories. It checks DOS open modes, shared writes,
+and overlapping and adjacent byte-range locks on `GAME.DAT`. While the
+first guest holds `TURN.DAT` open in deny-write mode, the second cannot
+recreate, truncate, rename or delete it. After normal exit or hangup, the
+second guest must be able to lock `GAME.DAT`, rename `TURN.DAT` and delete
+the renamed file.
 
 Both DOS fixtures are checked in. When NASM is on PATH, the build
 assembles them and compares the results byte for byte. After editing

@@ -79,9 +79,14 @@ and byte-range locks. The game must use them to coordinate updates.
 
 - Enable multi-node operation in the game and configure any per-node
   work files it requires. One `START.BAT` can serve every node.
-- Use a filesystem that supports byte-range locks. Initialize the game's
-  data files before opening the door. Keep shared filenames and directories
-  stable during play. Schedule upgrades and file replacement for downtime.
+- Use the same mdoor version on every node. The game can create, rename
+  and delete files during play. An open file cannot be renamed or deleted,
+  even in deny-none mode. Opening a writable file in DOS compatibility
+  mode gives that node exclusive access until it closes the file.
+- Use a filesystem with byte-range locks. On Linux, it must support
+  `flock` on directories and `fcntl` locks on files. Keep the mapped
+  directories in place during play. Schedule upgrades and changes by
+  other host programs for downtime.
 - For a single-player door that cannot coordinate writes, limit access
   to one caller or give each node its own game directory.
 

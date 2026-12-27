@@ -22,10 +22,10 @@ if(NOT MDOOR_TESTS_ONLY AND (WIN32 OR CMAKE_SYSTEM_NAME MATCHES "^(Linux|FreeBSD
             # Keep libdosbox from adding an explicit -lgcc_s to the static link.
             list(REMOVE_ITEM CMAKE_CXX_IMPLICIT_LINK_LIBRARIES gcc_s)
         endif()
-        set(rev 178eff986cf9a74adb758ba41e48952470f1d028)
+        set(rev 2324ce7b4a6c1809279b17c5bf7e8f26087a7729)
         FetchContent_Declare(libdosbox EXCLUDE_FROM_ALL
             URL "https://gitlab.synchro.net/Deuce/libdosbox/-/archive/${rev}/libdosbox-${rev}.tar.gz"
-            URL_HASH SHA256=cff9d1bd15017ef400ddfaafe4b59fee46747772afa3c921ba383cc7ec369a9d)
+            URL_HASH SHA256=3ed0a4a967d79e4b9c3de1941c4efe8d2b77374c5fea805f3d1a507cf632d78d)
         FetchContent_MakeAvailable(libdosbox)
         install(FILES "${libdosbox_SOURCE_DIR}/AUTHORS" "${libdosbox_SOURCE_DIR}/CREDITS.md"
                 DESTINATION libdosbox COMPONENT mdoor)

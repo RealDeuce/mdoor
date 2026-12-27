@@ -77,9 +77,13 @@ def exercise(root, hangup):
             finish(first)
         if data.read_bytes() != b"A":
             raise AssertionError("first guest's update missing")
+        if (game / "TURN.DAT").read_bytes() != b"A":
+            raise AssertionError("denied create or replacement changed TURN.DAT")
         finish(second)
     if data.read_bytes() != b"B":
         raise AssertionError("second guest's update missing")
+    if (game / "TURN.DAT").exists() or (game / "DONE.DAT").exists():
+        raise AssertionError("second guest failed to rename and delete TURN.DAT")
 
 
 for disconnect in (False, True):
