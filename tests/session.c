@@ -97,6 +97,85 @@ static void test_backpressure(SOCKET mystic, SOCKET caller, const char *wire)
     CHECK(recv(mystic, &byte, 1, 0) == SOCKET_ERROR && WSAGetLastError() == WSAEWOULDBLOCK);
 }
 
+#define PORT_FILE "node files\\MDOOR.PORT"
+
+static HANDLE launch_listener(void)
+{
+    char cmd[] = "mdoor.exe --no-window --listen \"node files\\DOOR.SYS\" \"game files\\go.bat\"";
+    return launch_command(cmd);
+}
+
+static SOCKET connect_listener(void)
+{
+    expect_exit(launch_listener(), 0);
+    FILE *file = fopen(PORT_FILE, "rb");
+    unsigned port;
+    CHECK(file && fscanf(file, "%u", &port) == 1 && port && port <= 65535);
+    CHECK(!fclose(file));
+    CHECK(DeleteFileA(PORT_FILE));
+    /* Like DD, remove the originals before the outbound IT session. */
+    CHECK(DeleteFileA("node files\\DOOR.SYS"));
+    CHECK(DeleteFileA("node files\\OTHER.TXT"));
+
+    struct sockaddr_in addr = {0};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = htons((unsigned short)port);
+    SOCKET conn = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    DWORD timeout = 5000;
+    CHECK(!setsockopt(conn, SOL_SOCKET, SO_RCVTIMEO, (char *)&timeout, sizeof timeout));
+    CHECK(!connect(conn, (struct sockaddr *)&addr, sizeof addr));
+    expect_binary(conn);
+    return conn;
+}
+
+static void wait_for_cleanup(int seconds)
+{
+    for (int i = 0; i < seconds * 100; ++i) {
+        WIN32_FIND_DATAA data;
+        HANDLE search = FindFirstFileA("node files\\mdoor-*", &data);
+        if (search == INVALID_HANDLE_VALUE && GetLastError() == ERROR_FILE_NOT_FOUND)
+            return;
+        FindClose(search);
+        Sleep(10);
+    }
+    CHECK(0);
+}
+
+static void test_listener(const char *wire)
+{
+    char raw[] = "mdoor.exe --listen --raw \"node files\\DOOR.SYS\" \"game files\\go.bat\"";
+    expect_exit(launch_command(raw), LAUNCH_ERROR);
+    write_file(PORT_FILE, "1\r\n");
+    expect_exit(launch_listener(), LAUNCH_ERROR);
+    CHECK(DeleteFileA(PORT_FILE));
+
+    /* No IT call. The worker must expire and release the game. */
+    expect_exit(launch_listener(), 0);
+    CHECK(GetFileAttributesA(PORT_FILE) != INVALID_FILE_ATTRIBUTES);
+    wait_for_cleanup(20);
+    CHECK(GetFileAttributesA(PORT_FILE) == INVALID_FILE_ATTRIBUTES);
+
+    SOCKET client = connect_listener();
+    write_file("node files\\DOOR.SYS", "next caller\r\n");
+    write_file("node files\\OTHER.TXT", "next drop file\r\n");
+    expect_exit(launch_listener(), LAUNCH_ERROR); /* Busy game. */
+    CHECK(GetFileAttributesA(PORT_FILE) == INVALID_FILE_ATTRIBUTES);
+    CHECK(send(client, wire, 257, 0) == 257);
+    receive_all(client, wire, 257);
+    char byte;
+    CHECK(recv(client, &byte, 1, 0) == 0);
+    closesocket(client);
+    wait_for_cleanup(5);
+
+    client = connect_listener();
+    closesocket(client); /* Hangup during the next game. */
+    wait_for_cleanup(5);
+    expect_exit(launch_listener(), LAUNCH_ERROR); /* No DOOR.SYS left. */
+    CHECK(GetFileAttributesA(PORT_FILE) == INVALID_FILE_ATTRIBUTES);
+    wait_for_cleanup(5);
+}
+
 int main(void)
 {
     WSADATA data;
@@ -177,6 +256,8 @@ int main(void)
     closesocket(caller);
     expect_exit(child, CONNECTION_ERROR);
     closesocket(mystic);
+    CHECK(DeleteFileA(drop));
+    test_listener(wire);
     WSACleanup();
     return 0;
 }

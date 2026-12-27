@@ -44,7 +44,11 @@ ctest --test-dir build/native --output-on-failure
 The Windows session test starts mdoor with a real inherited loopback socket
 and a DOS COM1 echo program. It checks the drive mappings, carrier, every
 byte value, backpressure, process exit status, directory exclusion and
-return of the same socket with the next menu key still pending.
+return of the same socket with the next menu key still pending. It also
+simulates DD returning and removing the drops before IT connects, checks
+all byte values over the one-shot listener, and tests busy games, hangups,
+unclaimed listener timeout and cleanup. This test substitutes a TCP client
+for Mystic. Use the caller tests in README.md to verify a live board.
 
 The 90-byte DOS test fixture is checked in so the session test runs on
 builders without NASM. When NASM is on PATH, the build assembles the

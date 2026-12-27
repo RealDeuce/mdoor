@@ -130,7 +130,9 @@ static HANDLE lock_game(const wchar_t *directory)
     return lock;
 }
 
-static int execute(const wchar_t *drop, const wchar_t *batch, bool raw)
+enum mode { INHERITED, LISTENER, WORKER };
+
+static int execute(const wchar_t *drop, const wchar_t *batch, bool raw, enum mode mode)
 {
     struct path game, node;
     char program[16] = "C:\\";
@@ -138,6 +140,19 @@ static int execute(const wchar_t *drop, const wchar_t *batch, bool raw)
         fprintf(stderr, "mdoor: expected local paths and an existing DOS 8.3 batch file\n");
         return LAUNCH_ERROR;
     }
+    if (mode != INHERITED) {
+        const wchar_t *name = wcsrchr(drop, L'\\');
+        const wchar_t *slash = wcsrchr(drop, L'/');
+        if (slash && (!name || slash > name))
+            name = slash;
+        if (_wcsicmp(name ? name + 1 : drop, L"DOOR.SYS")) {
+            fprintf(stderr, "mdoor: --listen requires Mystic's DOOR.SYS\n");
+            return LAUNCH_ERROR;
+        }
+    }
+    if (mode == LISTENER)
+        return start_listener(node.directory, batch);
+
     HANDLE lock = lock_game(game.directory);
     if (!lock) {
         fprintf(stderr, "mdoor: game directory busy or unavailable\n");
@@ -146,10 +161,14 @@ static int execute(const wchar_t *drop, const wchar_t *batch, bool raw)
     int code = LAUNCH_ERROR;
     WSADATA data;
     if (WSAStartup(MAKEWORD(2, 2), &data) == 0) {
-        SOCKET s = read_socket(drop);
-        if (s != INVALID_SOCKET) {
-            code = run_door(s, game.utf8, node.utf8, program, raw);
-            closesocket(s); /* Mystic still owns its handle. Never shut down the connection. */
+        if (mode == WORKER)
+            code = serve_door(node.directory, game.utf8, program);
+        else {
+            SOCKET s = read_socket(drop);
+            if (s != INVALID_SOCKET) {
+                code = run_door(s, game.utf8, node.utf8, program, raw);
+                closesocket(s); /* Mystic still owns its handle. Never shut down the connection. */
+            }
         }
         WSACleanup();
     } else
@@ -169,12 +188,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command, int s
     if (!argv)
         return LAUNCH_ERROR;
     int i = 1;
+    enum mode mode = INHERITED;
     bool telnet = false, raw = false, no_window = false;
     for (; i < argc; ++i) {
         if (!wcscmp(argv[i], L"--telnet"))
             telnet = true;
         else if (!wcscmp(argv[i], L"--raw"))
             raw = true;
+        else if (mode == INHERITED && !wcscmp(argv[i], L"--listen"))
+            mode = LISTENER;
+        else if (mode == INHERITED && !wcscmp(argv[i], L"--worker"))
+            mode = WORKER;
         else if (!wcscmp(argv[i], L"--no-window"))
             no_window = true;
         else
@@ -185,10 +209,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command, int s
         freopen("CONOUT$", "w", stderr);
 
     int code = LAUNCH_ERROR;
-    if (!(telnet && raw) && argc - i == 2 && wcsncmp(argv[i], L"--", 2))
-        code = execute(argv[i], argv[i + 1], raw);
+    if (!(raw && (telnet || mode != INHERITED)) && argc - i == 2 && wcsncmp(argv[i], L"--", 2))
+        code = execute(argv[i], argv[i + 1], raw, mode);
     else
-        fprintf(stderr, "Usage: mdoor [--no-window] [--telnet | --raw] door32.sys START.BAT\n");
+        fprintf(stderr, "Usage: mdoor [--no-window] [--telnet | --raw] door32.sys START.BAT\n"
+                        "       mdoor [--no-window] --listen DOOR.SYS START.BAT\n");
     LocalFree(argv);
     return code;
 }

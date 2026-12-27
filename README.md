@@ -11,8 +11,8 @@ that only writes to the DOS screen will appear blank.
 
 mdoor handles Telnet commands and quotes literal `FF` bytes, including
 during binary transfers such as ZMODEM. Mystic still handles login and
-the caller's connection. For SSH callers, see [SSH setup](#ssh-setup)
-before enabling the door.
+the caller's connection. One [Mystic menu entry](#4-add-one-menu-entry-for-ssh-and-telnet)
+can serve both SSH and Telnet callers.
 
 ## Set up a door
 
@@ -42,12 +42,14 @@ the drives look like this.
 | DOS path | Windows location | Access |
 | --- | --- | --- |
 | `C:\` | Folder containing the batch file, here `C:\DOORS\GAME` | Read and write |
-| `D:\` | Mystic's temporary folder for this node, for example `C:\MYSTIC\TEMP1` | Read-only through D |
+| `D:\` | The node's temporary folder for Telnet, or a snapshot for SSH | Read-only through D |
 
-The entire node folder is visible, including `door32.sys`, `DOOR.SYS`,
-`DORINFO1.DEF` and `CHAIN.TXT` when present. mdoor uses the originals
-in place. If the two directories overlap, files reachable through C remain
-writable through C.
+The DOS batch file can use the same paths on either transport, including
+`D:\DOOR.SYS`, `D:\DORINFO1.DEF` and `D:\CHAIN.TXT`. For Telnet, D maps
+the entire node folder in place, including `door32.sys`. For SSH, Mystic
+removes the DOS drops as soon as DD returns, so D maps a temporary copy.
+If the directories overlap, files reachable through C remain writable
+through C.
 
 Use local Windows paths under 260 characters. Host directories can have
 spaces. Use DOS 8.3 names for the batch file and files the game needs.
@@ -80,10 +82,32 @@ needed. Some games take the drop-file directory or use a configuration
 file instead of a command-line argument. COM1 starts at 115200 baud,
 8N1, I/O base `0x3F8`, IRQ 4. The driver or game can change the UART settings.
 
-### 4. Add the Mystic menu entry
+### 4. Add one menu entry for SSH and Telnet
 
-In Mystic's menu editor, choose **D3 – Execute DOOR32 Door Program**.
-Put this single line in the **Data** field.
+Use the included [MPL script](examples/mdoor.mps) for a board that accepts
+SSH. Each caller stays on **one Mystic node**. You can use this setup on
+an SSH-only board without enabling Mystic's Telnet server.
+
+1. Copy `examples\mdoor.mps` into the script directory for your Mystic theme.
+2. Edit `Runner` and `Batch` at the top of the script. Keep the trailing space
+   in `Runner` and the double quotes around the batch file path. Use a path
+   without spaces for `mdoor.exe` so Mystic's Windows command shell can run it.
+3. In that directory, run `C:\MYSTIC\MPLC.EXE mdoor.mps`. Check that the
+   compiler produced `mdoor.mpx`. Recompile after any change.
+4. In the menu editor, add **GX – Execute MPL Program** with **Data** set
+   to `mdoor`. The script runs the door itself. Leave out any separate D3
+   or DD action on that menu key.
+
+For another game, give the script a different base name, change `Batch`,
+compile it and use the new base name as the GX data. If you previously
+installed the two-node workaround, remove its SSH forwarding block from
+`connect.mps` and recompile that script. This setup runs only when the
+caller selects the game.
+
+#### Telnet-only shortcut
+
+On a Telnet-only board you can skip MPL. Choose **D3 – Execute DOOR32 Door
+Program** and put this single line in the **Data** field.
 
 ```text
 C:\MYSTIC\MDOOR.EXE --no-window --telnet "%Pdoor32.sys" "C:\DOORS\GAME\START.BAT"
@@ -97,56 +121,53 @@ that handoff.
 
 ### 5. Test from a caller's terminal
 
-Call in over Telnet, start the game, type a few commands and exit. Check
-that Mystic accepts the **next** menu key. If the door transfers files,
-test a binary download and check the received file's CRC. Hang up during
-a second call and confirm the next caller can start the same game.
+Try each transport you offer. Start the game, check the caller's name,
+type a few commands and exit. Confirm Mystic accepts the next menu key
+on the original node. Hang up during a second call and check that the next
+caller can start the game. For file transfers, try a binary download over
+each connection and verify the received file's CRC.
 
-## SSH setup
+## How SSH works
 
-**Keep SSH in Mystic.** In the Win32 and Win64 A48 builds, D3 passes the
-network socket used by the SSH session. The door needs the terminal bytes
-after Mystic has processed SSH. Neither `--raw` nor `--telnet` can use an
-encrypted SSH socket directly.
+```text
+SSH caller ── SSH ── Mystic node ── loopback Telnet ── mdoor ── COM1 ── DOS game
+```
 
-For a board accepting both SSH and Telnet, the optional
-`examples/connect.mps` script routes SSH callers through a local Telnet
-connection **before login**. The caller stays connected over SSH. An inner
-Mystic node handles login, menus and doors, so both kinds of caller use
-the same D3 command above.
+Mystic handles SSH throughout. On Windows A48, D3 hands the door the
+encrypted network socket for SSH callers. The drop files do not distinguish
+SSH from Telnet. The script checks Mystic's `ServerType` at the menu
+instead. Telnet takes the direct D3 path. For SSH (`ServerType = 2`),
 
-1. Configure a Mystic Telnet listener reachable at `127.0.0.1`. The example
-   uses port `2323`. Bind a dedicated listener to loopback and adjust the
-   port in the script to match.
-2. Allow **two nodes per bridged SSH caller**. The inner node sees the
-   loopback address. Check per-IP limits, logging and any special access
-   rules for local callers. Keep normal login checks on the inner node.
-3. Merge the example into your theme's `connect.mps`, or copy it into
-   the theme's script directory if you have no existing connection script.
-   Compile it with `mplc connect.mps` from that directory.
-4. Test an SSH login and a direct Telnet login. Only the SSH call should
-   open a second node. Exiting the game returns to the inner Mystic menu.
-   Logging off that node ends the outer SSH call.
+1. `DD` runs `mdoor.exe --no-window --listen "%PDOOR.SYS" "C:\DOORS\GAME\START.BAT"`.
+   The launcher starts a background worker. The worker locks the game
+   directory, copies the node's regular files into a temporary subdirectory
+   and listens on a free TCP port on `127.0.0.1`. The launcher writes the
+   port to `MDOOR.PORT` in the node folder and returns. Mystic can now
+   remove its original drop files.
+2. The script reads and removes `MDOOR.PORT`, then uses Mystic's
+   [outbound Telnet command](https://wiki.mysticbbs.com/doku.php?id=menu_commands#internet_related)
+   (`IT`) to connect directly to the worker. The listener accepts one
+   connection and closes. If no connection arrives in 15 seconds, the
+   worker exits and releases the game.
+3. Game exit or hangup ends the local connection and the worker removes
+   its copies. A connected caller returns to the same Mystic menu.
 
-In A48, `door32.sys` starts with `2` for both Telnet and SSH. The DOS
-drop files and the door command's `%` substitutions provide no reliable
-transport indicator. A loopback peer can be a Telnet caller or a proxy.
+Keep the node's temporary directory writable by Mystic and reserve
+`MDOOR.PORT` for this script. The worker copies regular files at the top
+level only, skipping links and subdirectories. Keep large files elsewhere.
+Use this on a trusted Windows host. The local listener accepts the first
+loopback client without authenticating it. No port forwarding is needed.
 
-The script checks Mystic's `ServerType` before invoking its
-[outbound Telnet command](https://wiki.mysticbbs.com/doku.php?id=menu_commands#outbound_connections).
-It affects every SSH login using that script. To restrict individual
-menu entries, Mystic's [access control strings](https://wiki.mysticbbs.com/doku.php?id=access_control)
-include `OS` for secure calls and `!OS` for other calls.
-
-Both A48 MPL compilers accept the example. The
-Windows executables have passed automated loopback tests under Wine.
-Live Mystic logins, the SSH bridge, FOSSIL drivers and DDO F/X transfers
-still need testing on a Windows BBS.
+Both Windows A48 MPL compilers accept the example. Automated tests under
+Wine exercise the mdoor side of both handoffs. A live Mystic SSH session,
+including binary transfers through Mystic's outbound Telnet client, still
+needs verification.
 
 ## Options and troubleshooting
 
 ```text
 mdoor.exe [--no-window] [--telnet | --raw] door32.sys START.BAT
+mdoor.exe [--no-window] --listen DOOR.SYS START.BAT
 ```
 
 - `--telnet` is the default. At every launch, mdoor sends `DO BINARY` and
@@ -155,18 +176,22 @@ mdoor.exe [--no-window] [--telnet | --raw] door32.sys START.BAT
   A client that refuses BINARY may still corrupt file transfers.
 - `--raw` passes every byte unchanged. Use it only when the host hands the
   door a decoded TCP stream with no Telnet commands.
+- `--listen` starts the single-use Telnet listener for the SSH script.
+  It requires `DOOR.SYS` and cannot be combined with `--raw`.
 - `--no-window` skips attaching to the parent's console. Without it, mdoor
   can use an existing console for diagnostics. Neither mode opens a window.
 
 | Symptom | What to check |
 | --- | --- |
-| Returns immediately | Use D3, check both quoted paths, and make sure no other node has the same game directory open. |
+| Returns immediately | Check the paths and make sure no other node has the same game directory open. |
 | Blank screen | Verify COM1 or the FOSSIL setup. DOS console output stays local. |
 | Game asks for caller details | Check the game's drop-file format and its path on D. |
 | Corrupt downloads | Check BINARY negotiation in both directions and the framing on the socket handed to mdoor. |
-| SSH caller disconnects on launch | Verify that D3 is running on the inner Telnet node. |
+| SSH caller disconnects on launch | Check that the menu key runs GX with the updated script. Direct D3 is for Telnet only. |
 
-Diagnostics go to standard error. mdoor returns the DOS errorlevel
+Diagnostics go to standard error. The `--listen` launcher returns 0 once
+the worker is ready, or 256 on startup failure. DD cannot report the
+background game's exit status. Direct D3 runs return the DOS errorlevel
 (0–255), `256` for launch or emulator errors, and `257` for connection
 loss or an output stall lasting 15 seconds.
 
