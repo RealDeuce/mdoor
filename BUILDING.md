@@ -3,6 +3,8 @@
 ## Local builds
 
 Use CMake 3.28 or newer. The host is C17. The emulator uses C++.
+The session tests require Python 3.8 or newer. Configure with
+`-DBUILD_TESTING=OFF` to build without tests.
 FetchContent downloads the pinned libdosbox source from Synchronet GitLab
 and checks its SHA-256 digest. For an offline build,
 extract `libdosbox-source.tar.gz` from the release and add
@@ -59,10 +61,10 @@ ctest --test-dir build/native --output-on-failure
 
 The Windows session test starts mdoor with a real inherited loopback socket
 and a DOS COM1 echo program. It checks the drive mappings, carrier, every
-byte value, backpressure, process exit status, directory exclusion and
+byte value, backpressure, process exit status and
 return of the same socket with the next menu key still pending. It also
 simulates DD returning and removing the drops before IT connects, checks
-all byte values over the one-shot listener, and tests busy games, hangups,
+all byte values over the one-shot listener, and tests hangups,
 unclaimed listener timeout and cleanup. This test substitutes a TCP client
 for Mystic. Use the caller tests in README.md to verify a live board.
 
@@ -70,10 +72,19 @@ The Linux session test uses the same guest with a real inherited socket
 and a shell launching the SSH listener. CI also runs it against the unpacked
 Linux tarball to verify the shared library path.
 
-The 90-byte DOS test fixture is checked in so the session test runs on
-builders without NASM. When NASM is on PATH, the Windows build assembles the
-source and compares the result byte for byte. After editing the assembly,
-regenerate the fixture with `nasm -f bin -o tests/echo.com tests/echo.asm`.
+The sharing test starts two DOS guests with a single game directory and
+separate Mystic node directories. It checks DOS open modes, overlapping
+and adjacent byte-range locks, shared writes and lock release after both
+normal exit and hangup.
+
+Both DOS fixtures are checked in. When NASM is on PATH, the build
+assembles them and compares the results byte for byte. After editing
+the assembly, regenerate the corresponding fixture.
+
+```sh
+nasm -f bin -o tests/echo.com tests/echo.asm
+nasm -f bin -o tests/sharing.com tests/sharing.asm
+```
 
 ## GitHub releases
 

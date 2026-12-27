@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Two independent mdoor workers share a DOS game and separate drops."""
+from contextlib import contextmanager
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+EXE = Path(sys.argv[1]).resolve()
+
+
+def expect(peer, data):
+    received = bytearray()
+    while len(received) < len(data):
+        chunk = peer.recv(len(data) - len(received))
+        if not chunk:
+            break
+        received.extend(chunk)
+    if received != data:
+        raise AssertionError(f"expected {data!r}, got {received!r}")
+
+
+@contextmanager
+def connect(root, batch, name):
+    node = root / name
+    node.mkdir()
+    drop = node / "DOOR.SYS"
+    drop.write_bytes(name.encode() + b"\r\n")
+    subprocess.run([EXE, "--no-window", "--listen", drop, batch],
+                   check=True, timeout=20)
+    marker = node / "MDOOR.PORT"
+    port = int(marker.read_text())
+    marker.unlink()
+    drop.unlink()
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as peer:
+            expect(peer, b"\xff\xfd\x00\xff\xfb\x00")
+            expect(peer, name.encode())
+            yield peer
+    finally:
+        wait_for_exit(node)
+
+
+def wait_for_exit(node):
+    deadline = time.monotonic() + 10
+    while list(node.glob("mdoor-*")):
+        if time.monotonic() > deadline:
+            raise AssertionError(f"worker for {node} failed to exit")
+        time.sleep(0.02)
+
+
+def finish(peer):
+    peer.sendall(b"G")
+    expect(peer, b"!")
+    if peer.recv(1):
+        raise AssertionError("unexpected data after guest exit")
+
+
+def exercise(root, hangup):
+    game = root / "shared game"
+    game.mkdir()
+    shutil.copyfile(Path(__file__).with_name("sharing.com"), game / "SHARING.COM")
+    data = game / "GAME.DAT"
+    data.write_bytes(b"-")
+    batch = game / "GO.BAT"
+    batch.write_bytes(b"@echo off\r\nSHARING.COM\r\n")
+    with connect(root, batch, "A") as first, connect(root, batch, "B") as second:
+        if hangup:
+            first.close()
+            wait_for_exit(root / "A")
+        else:
+            finish(first)
+        if data.read_bytes() != b"A":
+            raise AssertionError("first guest's update missing")
+        finish(second)
+    if data.read_bytes() != b"B":
+        raise AssertionError("second guest's update missing")
+
+
+for disconnect in (False, True):
+    with tempfile.TemporaryDirectory(prefix="mdoor-sharing-") as tmp:
+        exercise(Path(tmp), disconnect)

@@ -81,7 +81,6 @@ def listener(node, batch):
         with socket.create_connection(("127.0.0.1", port), timeout=5) as peer:
             receive(peer, OPENING)
             drops(node)
-            assert subprocess.call(cmd) == 125  # Same writable game.
             assert not ready.exists()
             if mode == "game":
                 peer.sendall(WIRE)

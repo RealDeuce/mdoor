@@ -22,10 +22,8 @@ the same way on both platforms.
 
 ### 1. Install mdoor
 
-Choose the package for your **Mystic** build. Until the first release,
-use the artifacts from a successful [GitHub Actions run](https://github.com/RealDeuce/mdoor/actions)
-or build from source using `BUILDING.md`. Extract the artifact ZIP to get
-the package.
+Download the package matching your **Mystic** build from
+[GitHub Releases](https://github.com/RealDeuce/mdoor/releases/latest).
 
 | Mystic build | Download |
 | --- | --- |
@@ -72,10 +70,23 @@ Use DOS 8.3 names for the batch file and files the game needs. Host
 directories can have spaces. Windows paths must be local and under 260
 characters. Linux paths are case-sensitive.
 
-**Multi-node limitation.** Only one caller can use a writable game
-directory at a time. The current libdosbox drive mapping requires exclusive
-access and lacks DOS record locking. Separate game directories work for
-independent games, but they do not provide a shared game database.
+#### Multi-node games
+
+For a game that supports multiple callers, point each node at the same
+game directory. Each caller sees the shared game files on `C:` and their
+own drop files on `D:`. mdoor uses libdosbox's DOS file sharing modes
+and byte-range locks. The game must use them to coordinate updates.
+
+- Enable multi-node operation in the game and configure any per-node
+  work files it requires. If it needs a node number on its command line,
+  you can name the batch files `GO1.BAT`, `GO2.BAT`, etc. and use
+  `GO%N.BAT` in the Mystic door command. Mystic expands `%N` to the
+  current node number.
+- Use a filesystem that supports byte-range locks. Initialize the game's
+  data files before opening the door. Keep shared filenames and directories
+  stable during play. Schedule upgrades and file replacement for downtime.
+- For a single-player door that cannot coordinate writes, limit access
+  to one caller or give each node its own game directory.
 
 ### 3. Write START.BAT
 
@@ -156,8 +167,10 @@ that handoff.
 Try each transport you offer. Start the game, check the caller's name,
 type a few commands and exit. Confirm Mystic accepts the next menu key
 on the original node. Hang up during a second call and check that the next
-caller can start the game. For file transfers, try a binary download over
-each connection and verify the received file's CRC.
+caller can start the game. For a multi-node game, log in twice at once
+and confirm that each player sees the right name and shared game state.
+For file transfers, try a binary download over each connection and verify
+the received file's CRC.
 
 ## How SSH works
 
@@ -172,16 +185,15 @@ instead. Telnet takes the direct D3 path. SSH (`ServerType = 2`) takes
 the following steps.
 
 1. `DD` runs mdoor with `--listen`, `"%PDOOR.SYS"` and the batch file path.
-   mdoor locks the game directory, copies the node's regular files into
-   a temporary subdirectory and starts a background worker listening on
-   a free TCP port on `127.0.0.1`. The launcher writes the port number to
-   `MDOOR.PORT` in the node folder and returns. Mystic can now remove its
-   original drop files.
+   mdoor copies the node's regular files into a temporary subdirectory
+   and starts a background worker on a free TCP port on `127.0.0.1`.
+   The launcher writes the port number to `MDOOR.PORT` in the node folder
+   and returns. Mystic can now remove its original drop files.
 2. The script reads and removes `MDOOR.PORT`, then uses Mystic's
    [outbound Telnet command](https://wiki.mysticbbs.com/doku.php?id=menu_commands#internet_related)
    (`IT`) to connect directly to the worker. The listener accepts one
    connection and closes. If no connection arrives in 15 seconds, the
-   worker exits and releases the game.
+   worker removes its copies and exits.
 3. Game exit or hangup ends the local connection and the worker removes
    its copies. A connected caller returns to the same Mystic menu.
 
@@ -217,7 +229,7 @@ mdoor [--no-window] --listen DOOR.SYS START.BAT
 
 | Symptom | What to check |
 | --- | --- |
-| Returns immediately | Check the paths and make sure no other node has the same game directory open. |
+| Returns immediately | Check the executable, batch file, drop-file paths and directory permissions. |
 | Blank screen | Verify COM1 or the FOSSIL setup. DOS console output stays local. |
 | Game asks for caller details | Check the game's drop-file format and its path on D. |
 | Corrupt downloads | Check BINARY negotiation in both directions and the framing on the socket handed to mdoor. |

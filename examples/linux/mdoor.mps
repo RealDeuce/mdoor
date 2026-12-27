@@ -40,7 +40,7 @@ Begin
   End;
 
   If (Port < 1) Or (Port > 65535) Then Begin
-    WriteLn('The door is busy or could not start.');
+    WriteLn('The door could not start.');
     Exit;
   End;
 

@@ -30,8 +30,8 @@ static HANDLE ready_event(DWORD pid)
 
 /* DD waits for the process it starts and removes the drops on return. Start
  * a separate GUI process with NO inherited handles (including the SSH socket).
- * Publish its port to MPL only after the worker holds the game lock, has
- * copied the drops and is listening. */
+ * Publish its port to MPL only after the worker has copied the drops
+ * and is listening. */
 int start_listener(const wchar_t *node, const wchar_t *batch)
 {
     wchar_t exe[MAX_PATH], ready[MAX_PATH], command[4 * MAX_PATH];

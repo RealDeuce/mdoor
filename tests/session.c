@@ -150,7 +150,7 @@ static void test_listener(const char *wire)
     expect_exit(launch_listener(), LAUNCH_ERROR);
     CHECK(DeleteFileA(PORT_FILE));
 
-    /* No IT call. The worker must expire and release the game. */
+    /* No IT call. The worker must expire and clean up the snapshot. */
     expect_exit(launch_listener(), 0);
     CHECK(GetFileAttributesA(PORT_FILE) != INVALID_FILE_ATTRIBUTES);
     wait_for_cleanup(20);
@@ -159,7 +159,6 @@ static void test_listener(const char *wire)
     SOCKET client = connect_listener();
     write_file("node files\\DOOR.SYS", "next caller\r\n");
     write_file("node files\\OTHER.TXT", "next drop file\r\n");
-    expect_exit(launch_listener(), LAUNCH_ERROR); /* Busy game. */
     CHECK(GetFileAttributesA(PORT_FILE) == INVALID_FILE_ATTRIBUTES);
     CHECK(send(client, wire, 257, 0) == 257);
     receive_all(client, wire, 257);
@@ -252,7 +251,6 @@ int main(void)
     expect_binary(caller);
     CHECK(send(caller, "x", 1, 0) == 1);
     receive_all(caller, "x", 1);
-    expect_exit(launch(), LAUNCH_ERROR); /* Same writable tree. */
     closesocket(caller);
     expect_exit(child, CONNECTION_ERROR);
     closesocket(mystic);

@@ -71,30 +71,6 @@ static bool resolve(struct path *path, const wchar_t *file, char *program)
                                path->utf8, sizeof path->utf8, NULL, NULL) != 0;
 }
 
-/* Identify the actual directory even when two nodes spell its path differently. */
-static HANDLE lock_game(const wchar_t *directory)
-{
-    HANDLE dir = CreateFileW(directory, FILE_READ_ATTRIBUTES,
-                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                             NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
-    if (dir == INVALID_HANDLE_VALUE)
-        return NULL;
-    BY_HANDLE_FILE_INFORMATION info;
-    BOOL ok = GetFileInformationByHandle(dir, &info);
-    CloseHandle(dir);
-    if (!ok)
-        return NULL;
-    wchar_t name[64];
-    swprintf(name, 64, L"Global\\mdoor-%08lx-%08lx%08lx", info.dwVolumeSerialNumber,
-             info.nFileIndexHigh, info.nFileIndexLow);
-    HANDLE lock = CreateMutexW(NULL, FALSE, name);
-    if (lock && GetLastError() == ERROR_ALREADY_EXISTS) {
-        CloseHandle(lock);
-        return NULL;
-    }
-    return lock;
-}
-
 enum mode { INHERITED, LISTENER, WORKER };
 
 static int execute(const wchar_t *drop, const wchar_t *batch, bool raw, enum mode mode)
@@ -118,11 +94,6 @@ static int execute(const wchar_t *drop, const wchar_t *batch, bool raw, enum mod
     if (mode == LISTENER)
         return start_listener(node.directory, batch);
 
-    HANDLE lock = lock_game(game.directory);
-    if (!lock) {
-        fprintf(stderr, "mdoor: game directory busy or unavailable\n");
-        return LAUNCH_ERROR;
-    }
     int code = LAUNCH_ERROR;
     WSADATA data;
     if (WSAStartup(MAKEWORD(2, 2), &data) == 0) {
@@ -138,7 +109,6 @@ static int execute(const wchar_t *drop, const wchar_t *batch, bool raw, enum mod
         WSACleanup();
     } else
         fprintf(stderr, "mdoor: Winsock initialization failed\n");
-    CloseHandle(lock);
     return code;
 }
 

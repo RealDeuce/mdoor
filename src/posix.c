@@ -11,7 +11,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -124,7 +123,7 @@ static int serve(const char *node, const char *game, const char *program)
     if (pid < 0)
         goto done;
     if (pid)
-        return 0; /* The child inherits the game lock and owns cleanup. */
+        return 0; /* The worker owns cleanup. */
     if (setsid() < 0)
         goto done;
 
@@ -208,15 +207,10 @@ int main(int argc, char **argv)
         if (nullfd > 2)
             close(nullfd);
     }
-    int lock = open(game, O_RDONLY | O_DIRECTORY);
-    if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB)) {
-        fprintf(stderr, "mdoor: game directory busy or unavailable\n");
-        return LAUNCH_ERROR;
-    }
     if (listener)
         return serve(node, game, program);
     int s = inherited_socket(argv[i]);
-    if (s < 0 || s == lock)
+    if (s < 0)
         return LAUNCH_ERROR;
     return run_door(s, game, node, program, raw);
 }
