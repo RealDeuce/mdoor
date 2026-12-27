@@ -1,0 +1,92 @@
+name: Windows builds and releases
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows ${{ matrix.arch }}
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86
+            platform: Win32
+          - arch: x64
+            platform: x64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Configure
+        run: >-
+          cmake -S . -B build -G "Visual Studio 17 2022" -A ${{ matrix.platform }}
+          -DBUILD_TESTING=ON -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Test Telnet and the DOS door
+        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
+      - name: Stage the tested executable and documentation
+        run: cmake --install build --config Release --component mdoor --prefix stage
+      - name: Package Windows ZIP
+        working-directory: stage
+        run: >-
+          cmake -E tar cf ../mdoor-windows-${{ matrix.arch }}.zip
+          --format=zip mdoor.exe README.md LICENSE libdosbox examples
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mdoor-${{ matrix.arch }}
+          path: mdoor-windows-${{ matrix.arch }}.zip
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Collect sources used for this build
+        if: matrix.arch == 'x64' && (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch')
+        shell: bash
+        run: |
+          mkdir sources
+          git archive --prefix=mdoor/ -o sources/mdoor-source.tar.gz HEAD
+          # Keep the original archive verified by FetchContent, including Unix file modes.
+          archive=$(find build -type f -name 'libdosbox-*.tar.gz')
+          cp "$archive" sources/libdosbox-source.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.arch == 'x64' && (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch')
+        with:
+          name: mdoor-sources
+          path: sources/*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    needs: windows
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mdoor-*
+          merge-multiple: true
+      - name: Publish both architectures and matching sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          assets=(mdoor-windows-x86.zip mdoor-windows-x64.zip mdoor-source.tar.gz libdosbox-source.tar.gz)
+          for zip in mdoor-windows-*.zip; do
+            unzip -t "$zip"
+          done
+          sha256sum "${assets[@]}" > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" "${assets[@]}" SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "mdoor $GITHUB_REF_NAME" \
+            --notes "Choose the Windows ZIP matching your Mystic build. See README.md inside for setup." \
+            --generate-notes
