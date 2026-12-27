@@ -2,22 +2,25 @@
 
 ## Local builds
 
-Use CMake 3.28 or newer with Visual Studio 2022 (Desktop development with
-C++) or MinGW-w64. The host is C17. The embedded emulator uses C++.
-FetchContent downloads the pinned libdosbox source from Synchronet GitLab,
-checks its SHA-256 digest and links it statically. For an offline build,
+Use CMake 3.28 or newer. The host is C17. The emulator uses C++.
+FetchContent downloads the pinned libdosbox source from Synchronet GitLab
+and checks its SHA-256 digest. For an offline build,
 extract `libdosbox-source.tar.gz` from the release and add
 `-DFETCHCONTENT_SOURCE_DIR_LIBDOSBOX=C:/src/libdosbox` when configuring.
 Point it at the extracted directory containing libdosbox's `CMakeLists.txt`.
 
-Use separate build directories for the two Windows targets.
+### Windows
+
+Use Visual Studio with Desktop development with C++ or MinGW-w64.
+Windows links libdosbox statically. Use separate build directories for
+the two Windows targets.
 
 ```bat
-cmake -S . -B build\x64 -G "Visual Studio 17 2022" -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+cmake -S . -B build\x64 -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
 cmake --build build\x64 --config Release --parallel
 ctest --test-dir build\x64 -C Release --output-on-failure
 
-cmake -S . -B build\x86 -G "Visual Studio 17 2022" -A Win32 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+cmake -S . -B build\x86 -A Win32 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
 cmake --build build\x86 --config Release --parallel
 ctest --test-dir build\x86 -C Release --output-on-failure
 ```
@@ -30,13 +33,26 @@ With a single-configuration generator such as Ninja, select the architecture
 through the toolchain and set `-DCMAKE_BUILD_TYPE=Release`. The executable
 will be in the build directory.
 
+### Linux x86-64
+
+Use GCC or Clang, glibc 2.34 or newer, GNU Make, Autoconf, Automake,
+Ninja and Python 3.8 or newer. The installation includes the matching
+shared library in `libdosbox/`. Keep that directory with the executable.
+
+```sh
+cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/linux --parallel
+ctest --test-dir build/linux --output-on-failure
+cmake --install build/linux --component mdoor --prefix "$PWD/build/stage-linux"
+```
+
 ## Tests
 
 The portable tests cover byte framing, split Telnet commands, subnegotiation,
-short sends and queue limits. On non-Windows hosts these run without libdosbox.
+short sends and queue limits. To run only these tests without libdosbox, use
 
 ```sh
-cmake -S . -B build/native
+cmake -S . -B build/native -DMDOOR_TESTS_ONLY=ON
 cmake --build build/native
 ctest --test-dir build/native --output-on-failure
 ```
@@ -50,17 +66,21 @@ all byte values over the one-shot listener, and tests busy games, hangups,
 unclaimed listener timeout and cleanup. This test substitutes a TCP client
 for Mystic. Use the caller tests in README.md to verify a live board.
 
+The Linux session test uses the same guest with a real inherited socket
+and a shell launching the SSH listener. CI also runs it against the unpacked
+Linux tarball to verify the shared library path.
+
 The 90-byte DOS test fixture is checked in so the session test runs on
-builders without NASM. When NASM is on PATH, the build assembles the
+builders without NASM. When NASM is on PATH, the Windows build assembles the
 source and compares the result byte for byte. After editing the assembly,
 regenerate the fixture with `nasm -f bin -o tests/echo.com tests/echo.asm`.
 
 ## GitHub releases
 
-The [Windows workflow](.github/workflows/windows.yml) builds and tests x86
-and x64 on pull requests and pushes to `main`. Use **Run workflow** on GitHub
-to rehearse packaging both architectures and the source archives without
-publishing anything.
+The [workflow](.github/workflows/windows.yml) builds and tests Windows x86,
+Windows x64 and Linux x64 on pull requests and pushes to `main`. Use **Run
+workflow** on GitHub to rehearse packaging all targets and the source
+archives without publishing anything.
 
 To publish, tag the tested commit with a new `vMAJOR.MINOR.PATCH` version
 and push that tag. For example, for version 1.0.0 run
@@ -70,7 +90,7 @@ git tag -a v1.0.0 -m "mdoor 1.0.0"
 git push origin v1.0.0
 ```
 
-Both builds must pass before the release job runs. It publishes the two
-Windows ZIPs, the tagged mdoor source, the exact libdosbox archive verified
-by CMake and `SHA256SUMS`. Only the release job has write access. No separate
-release token is needed.
+All three builds must pass before the release job runs. It publishes the
+two Windows ZIPs, the Linux tarball, the tagged mdoor source, the exact
+libdosbox archive verified by CMake and `SHA256SUMS`. Only the release
+job has write access. No separate release token is needed.

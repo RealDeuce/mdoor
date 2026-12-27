@@ -1,6 +1,6 @@
 # mdoor
 
-Run a DOS door from **Mystic BBS on Windows**, including 64-bit Windows.
+Run a DOS door from **Mystic BBS on Windows or Linux**.
 mdoor starts a fresh DOS machine for each call, connects the game's COM1
 port to the caller, and returns control to Mystic when the batch file ends.
 There is no DOS window to manage and no separate DOSBox installation.
@@ -16,32 +16,49 @@ can serve both SSH and Telnet callers.
 
 ## Set up a door
 
-These instructions target Mystic 1.12 A48 for Windows. The example uses
-`C:\MYSTIC` for Mystic and `C:\DOORS\GAME` for one DOS game. Substitute
-your own directories and the startup command from your door's manual.
+These examples target Mystic 1.12 A48. Substitute your own paths and
+the startup command from your door's manual. The DOS batch file works
+the same way on both platforms.
 
 ### 1. Install mdoor
 
-Download the Windows ZIP from **Releases** on the project's GitHub page.
-Choose the build that matches **Mystic**, even if Windows itself is 64-bit.
+Choose the package for your **Mystic** build. Until the first release,
+use the artifacts from a successful [GitHub Actions run](https://github.com/RealDeuce/mdoor/actions)
+or build from source using `BUILDING.md`. Extract the artifact ZIP to get
+the package.
 
 | Mystic build | Download |
 | --- | --- |
 | Win32 | `mdoor-windows-x86.zip` |
 | Win64 | `mdoor-windows-x64.zip` |
+| Linux x86-64 | `mdoor-linux-x64.tar.gz` |
 
-Copy `mdoor.exe` to `C:\MYSTIC`. The emulator is built in. Supply your
-own game and, if needed, its DOS FOSSIL driver.
+**Windows** users can copy `mdoor.exe` to `C:\MYSTIC`. The emulator is
+linked into the executable.
+
+**Linux** users can extract the package into `/opt/mdoor` on an x86-64
+host. Keep the supplied `libdosbox/` directory beside the executable.
+The package is built on Ubuntu 24.04. On an older distribution with
+glibc 2.34 or newer you can also build from source.
+
+```sh
+mkdir -p /opt/mdoor
+tar -xzf mdoor-linux-x64.tar.gz -C /opt/mdoor
+```
+
+Supply your own game and, if needed, its DOS FOSSIL driver.
 
 ### 2. Prepare the game directory
 
-Put the game, configuration and support files in `C:\DOORS\GAME`.
+Put the game, configuration and support files in `C:\DOORS\GAME` on
+Windows or `/opt/doors/game` on Linux. Give Mystic's account write access
+to the game directory and its own node folders.
 Configure the door to use **COM1** and read `D:\DOOR.SYS`. Inside DOS
 the drives look like this.
 
-| DOS path | Windows location | Access |
+| DOS path | Host location | Access |
 | --- | --- | --- |
-| `C:\` | Folder containing the batch file, here `C:\DOORS\GAME` | Read and write |
+| `C:\` | Folder containing the batch file | Read and write |
 | `D:\` | The node's temporary folder for Telnet, or a snapshot for SSH | Read-only through D |
 
 The DOS batch file can use the same paths on either transport, including
@@ -51,14 +68,19 @@ removes the DOS drops as soon as DD returns, so D maps a temporary copy.
 If the directories overlap, files reachable through C remain writable
 through C.
 
-Use local Windows paths under 260 characters. Host directories can have
-spaces. Use DOS 8.3 names for the batch file and files the game needs.
-Only one caller can use a given game directory at a time. For independent
-games on multiple nodes, give each node a separate copy of the game.
+Use DOS 8.3 names for the batch file and files the game needs. Host
+directories can have spaces. Windows paths must be local and under 260
+characters. Linux paths are case-sensitive.
+
+**Multi-node limitation.** Only one caller can use a writable game
+directory at a time. The current libdosbox drive mapping requires exclusive
+access and lacks DOS record locking. Separate game directories work for
+independent games, but they do not provide a shared game database.
 
 ### 3. Write START.BAT
 
-Create `C:\DOORS\GAME\START.BAT`. It runs from `C:\` **inside DOS**.
+Create `START.BAT` in the game directory. Use DOS line endings (CRLF),
+including on Linux. It runs from `C:\` **inside DOS**.
 If the door drives COM1 itself, a typical batch file is
 
 ```bat
@@ -84,16 +106,18 @@ file instead of a command-line argument. COM1 starts at 115200 baud,
 
 ### 4. Add one menu entry for SSH and Telnet
 
-Use the included [MPL script](examples/mdoor.mps) for a board that accepts
-SSH. Each caller stays on **one Mystic node**. You can use this setup on
-an SSH-only board without enabling Mystic's Telnet server.
+Use the package's `examples/mdoor.mps` for a board that accepts SSH.
+In the source tree, the Windows script is in `examples/` and the Linux
+script is in `examples/linux/`. Each caller stays on **one Mystic node**.
+An SSH-only board can leave Mystic's Telnet server disabled.
 
-1. Copy `examples\mdoor.mps` into the script directory for your Mystic theme.
+1. Copy `mdoor.mps` into the script directory for your Mystic theme.
 2. Edit `Runner` and `Batch` at the top of the script. Keep the trailing space
    in `Runner` and the double quotes around the batch file path. Use a path
-   without spaces for `mdoor.exe` so Mystic's Windows command shell can run it.
-3. In that directory, run `C:\MYSTIC\MPLC.EXE mdoor.mps`. Check that the
-   compiler produced `mdoor.mpx`. Recompile after any change.
+   without spaces for the mdoor executable.
+3. In that directory, run `C:\MYSTIC\MPLC.EXE mdoor.mps` on Windows or
+   `/mystic/mplc mdoor.mps` on Linux. Adjust the path to Mystic's compiler.
+   Check for `mdoor.mpx` and recompile after any change.
 4. In the menu editor, add **GX – Execute MPL Program** with **Data** set
    to `mdoor`. The script runs the door itself. Leave out any separate D3
    or DD action on that menu key.
@@ -107,16 +131,24 @@ caller selects the game.
 #### Telnet-only shortcut
 
 On a Telnet-only board you can skip MPL. Choose **D3 – Execute DOOR32 Door
-Program** and put this single line in the **Data** field.
+Program** and put the line for your platform in the **Data** field.
+
+On Windows use
 
 ```text
 C:\MYSTIC\MDOOR.EXE --no-window --telnet "%Pdoor32.sys" "C:\DOORS\GAME\START.BAT"
 ```
 
+On Linux use
+
+```text
+/opt/mdoor/mdoor --telnet "%Pdoor32.sys" "/opt/doors/game/START.BAT"
+```
+
 Keep `%P` as written. [Mystic expands it](https://wiki.mysticbbs.com/doku.php?id=menu_commands#external_doors)
-to the current node's temporary directory with a trailing backslash. D3
+to the current node's temporary directory with a trailing separator. D3
 creates the drop files and passes the connected socket to mdoor. Running
-the same command at a Windows prompt with an old drop file won't reproduce
+the same command at a shell prompt with an old drop file won't reproduce
 that handoff.
 
 ### 5. Test from a caller's terminal
@@ -133,17 +165,18 @@ each connection and verify the received file's CRC.
 SSH caller ── SSH ── Mystic node ── loopback Telnet ── mdoor ── COM1 ── DOS game
 ```
 
-Mystic handles SSH throughout. On Windows A48, D3 hands the door the
+Mystic handles SSH throughout. In A48, D3 hands the door the
 encrypted network socket for SSH callers. The drop files do not distinguish
 SSH from Telnet. The script checks Mystic's `ServerType` at the menu
-instead. Telnet takes the direct D3 path. For SSH (`ServerType = 2`),
+instead. Telnet takes the direct D3 path. SSH (`ServerType = 2`) takes
+the following steps.
 
-1. `DD` runs `mdoor.exe --no-window --listen "%PDOOR.SYS" "C:\DOORS\GAME\START.BAT"`.
-   The launcher starts a background worker. The worker locks the game
-   directory, copies the node's regular files into a temporary subdirectory
-   and listens on a free TCP port on `127.0.0.1`. The launcher writes the
-   port to `MDOOR.PORT` in the node folder and returns. Mystic can now
-   remove its original drop files.
+1. `DD` runs mdoor with `--listen`, `"%PDOOR.SYS"` and the batch file path.
+   mdoor locks the game directory, copies the node's regular files into
+   a temporary subdirectory and starts a background worker listening on
+   a free TCP port on `127.0.0.1`. The launcher writes the port number to
+   `MDOOR.PORT` in the node folder and returns. Mystic can now remove its
+   original drop files.
 2. The script reads and removes `MDOOR.PORT`, then uses Mystic's
    [outbound Telnet command](https://wiki.mysticbbs.com/doku.php?id=menu_commands#internet_related)
    (`IT`) to connect directly to the worker. The listener accepts one
@@ -155,19 +188,19 @@ instead. Telnet takes the direct D3 path. For SSH (`ServerType = 2`),
 Keep the node's temporary directory writable by Mystic and reserve
 `MDOOR.PORT` for this script. The worker copies regular files at the top
 level only, skipping links and subdirectories. Keep large files elsewhere.
-Use this on a trusted Windows host. The local listener accepts the first
+Use this on a trusted host. The local listener accepts the first
 loopback client without authenticating it. No port forwarding is needed.
 
-Both Windows A48 MPL compilers accept the example. Automated tests under
-Wine exercise the mdoor side of both handoffs. A live Mystic SSH session,
-including binary transfers through Mystic's outbound Telnet client, still
-needs verification.
+The Win32, Win64 and Linux x64 A48 MPL compilers accept their respective
+scripts. Automated tests exercise the mdoor side of both handoffs. A live
+Mystic SSH session, including binary transfers through Mystic's outbound
+Telnet client, still needs verification.
 
 ## Options and troubleshooting
 
 ```text
-mdoor.exe [--no-window] [--telnet | --raw] door32.sys START.BAT
-mdoor.exe [--no-window] --listen DOOR.SYS START.BAT
+mdoor [--no-window] [--telnet | --raw] door32.sys START.BAT
+mdoor [--no-window] --listen DOOR.SYS START.BAT
 ```
 
 - `--telnet` is the default. At every launch, mdoor sends `DO BINARY` and
@@ -180,6 +213,7 @@ mdoor.exe [--no-window] --listen DOOR.SYS START.BAT
   It requires `DOOR.SYS` and cannot be combined with `--raw`.
 - `--no-window` skips attaching to the parent's console. Without it, mdoor
   can use an existing console for diagnostics. Neither mode opens a window.
+  Linux accepts this option as a no-op.
 
 | Symptom | What to check |
 | --- | --- |
@@ -189,11 +223,11 @@ mdoor.exe [--no-window] --listen DOOR.SYS START.BAT
 | Corrupt downloads | Check BINARY negotiation in both directions and the framing on the socket handed to mdoor. |
 | SSH caller disconnects on launch | Check that the menu key runs GX with the updated script. Direct D3 is for Telnet only. |
 
-Diagnostics go to standard error. The `--listen` launcher returns 0 once
-the worker is ready, or 256 on startup failure. DD cannot report the
-background game's exit status. Direct D3 runs return the DOS errorlevel
-(0–255), `256` for launch or emulator errors, and `257` for connection
-loss or an output stall lasting 15 seconds.
+Direct D3 runs return the DOS errorlevel (0–255). The `--listen` launcher
+returns 0 once ready. DD cannot report the background game's exit status.
+Launch failures return 256 on Windows and 125 on Linux. Connection loss or
+a 15-second output stall returns 257 on Windows and 126 on Linux. Unix exit
+codes overlap possible DOS errorlevels.
 
 ## Source and license
 
