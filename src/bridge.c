@@ -6,18 +6,28 @@
 #include <libdosbox/libdosbox.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef _WIN32
 #include <mmsystem.h>
+#else
+#include <errno.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <time.h>
+#endif
 
 struct bridge {
-    SOCKET socket;
+    door_socket socket;
     struct telnet tn;
+#ifdef _WIN32
     LARGE_INTEGER frequency, start;
+#endif
     uint32_t last_poll, last_progress;
     bool stalled, disconnected;
     uint8_t snapshot[64];
     size_t available;
 };
 
+#ifdef _WIN32
 static uint32_t ticks(void *context)
 {
     struct bridge *b = context;
@@ -46,6 +56,41 @@ static bool ready(struct bridge *b, bool writing)
     return n > 0;
 }
 
+static bool would_block(void)
+{
+    return WSAGetLastError() == WSAEWOULDBLOCK;
+}
+#else
+static uint32_t ticks(void *context)
+{
+    (void)context;
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint32_t)now.tv_sec * 1000u + now.tv_nsec / 1000000;
+}
+
+static void sleep_ms(void *context, uint32_t delay)
+{
+    (void)context;
+    struct timespec time = {delay / 1000, (delay % 1000) * 1000000L};
+    while (nanosleep(&time, &time) && errno == EINTR) {}
+}
+
+static bool ready(struct bridge *b, bool writing)
+{
+    struct pollfd fd = {b->socket, writing ? POLLOUT : POLLIN, 0};
+    int n = poll(&fd, 1, 0);
+    if (n < 0 && errno != EINTR)
+        b->disconnected = true;
+    return n > 0;
+}
+
+static bool would_block(void)
+{
+    return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
+}
+#endif
+
 static int snapshot(struct bridge *b, uint8_t *data, int size)
 {
     if (!ready(b, false))
@@ -53,7 +98,7 @@ static int snapshot(struct bridge *b, uint8_t *data, int size)
     int n = recv(b->socket, (char *)data, size, MSG_PEEK);
     if (n > 0)
         return n;
-    if (!n || WSAGetLastError() != WSAEWOULDBLOCK)
+    if (!n || !would_block())
         b->disconnected = true;
     return 0;
 }
@@ -122,7 +167,7 @@ static void flush(struct bridge *b, uint32_t now)
         telnet_pending(&b->tn, &wire);
         int n = send(b->socket, (const char *)wire, 1, 0);
         if (n <= 0) {
-            if (!n || WSAGetLastError() != WSAEWOULDBLOCK)
+            if (!n || !would_block())
                 b->disconnected = true;
             break;
         }
@@ -158,12 +203,16 @@ static int carrier_present(void *context)
     return !stop_requested(context);
 }
 
-int run_door(SOCKET socket, const char *game, const char *node, const char *program, bool raw)
+int run_door(door_socket socket, const char *game, const char *node, const char *program, bool raw)
 {
     const libdosbox_api_v2 *api = libdosbox_get_api(LIBDOSBOX_ABI_V2);
     struct bridge b = {0};
     b.socket = socket;
-    if (!api || !QueryPerformanceFrequency(&b.frequency) || !QueryPerformanceCounter(&b.start)) {
+    bool clock_ok = true;
+#ifdef _WIN32
+    clock_ok = QueryPerformanceFrequency(&b.frequency) && QueryPerformanceCounter(&b.start);
+#endif
+    if (!api || !clock_ok) {
         fprintf(stderr, "mdoor: libdosbox ABI v2 or performance clock unavailable\n");
         return LAUNCH_ERROR;
     }
@@ -187,15 +236,19 @@ int run_door(SOCKET socket, const char *game, const char *node, const char *prog
     flush(&b, ticks(&b));
 
     libdosbox_result result = {0};
+#ifdef _WIN32
     bool timer = timeBeginPeriod(1) == TIMERR_NOERROR;
+#endif
     libdosbox_status status = api->run(&launch, &result);
     while (status == LIBDOSBOX_OK && b.tn.used && !b.disconnected) {
         flush(&b, ticks(&b));
         if (b.tn.used)
-            Sleep(1);
+            sleep_ms(&b, 1);
     }
+#ifdef _WIN32
     if (timer)
         timeEndPeriod(1);
+#endif
     if (b.disconnected || status == LIBDOSBOX_SERIAL_DISCONNECTED) {
         fprintf(stderr, "mdoor: caller connection lost\n");
         return CONNECTION_ERROR;

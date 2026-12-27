@@ -7,46 +7,11 @@
 #include <stdio.h>
 #include <wchar.h>
 
-/* The first two door32.sys records are unsigned decimal numbers. */
-static bool decimal_line(FILE *file, uintptr_t *value)
-{
-    int c;
-    do c = fgetc(file); while (c == ' ' || c == '\t');
-    if (c < '0' || c > '9')
-        return false;
-    uintptr_t n = 0;
-    do {
-        unsigned digit = c - '0';
-        if (n > (UINTPTR_MAX - digit) / 10)
-            return false;
-        n = n * 10 + digit;
-        c = fgetc(file);
-    } while (c >= '0' && c <= '9');
-    while (c == ' ' || c == '\t')
-        c = fgetc(file);
-    if (c == '\r')
-        c = fgetc(file);
-    *value = n;
-    return c == '\n' || (c == EOF && !ferror(file));
-}
-
 static SOCKET read_socket(const wchar_t *path)
 {
-    FILE *file = _wfopen(path, L"rb");
-    uintptr_t type, number;
-    if (!file) {
-        fprintf(stderr, "mdoor: cannot open door32.sys\n");
+    SOCKET s = read_door32(_wfopen(path, L"rb"));
+    if (s == INVALID_SOCKET)
         return INVALID_SOCKET;
-    }
-    bool valid = decimal_line(file, &type) && type == 2 &&
-                 decimal_line(file, &number) && number != INVALID_SOCKET;
-    fclose(file);
-    if (!valid) {
-        fprintf(stderr, "mdoor: expected type 2 and a decimal socket in door32.sys\n");
-        return INVALID_SOCKET;
-    }
-
-    SOCKET s = (SOCKET)number;
     WSAPROTOCOL_INFOW protocol;
     int size = sizeof protocol;
     if (getsockopt(s, SOL_SOCKET, SO_PROTOCOL_INFOW, (char *)&protocol, &size)) {

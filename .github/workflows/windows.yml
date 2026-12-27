@@ -1,4 +1,4 @@
-name: Windows builds and releases
+name: Windows and Linux builds and releases
 
 on:
   pull_request:
@@ -65,8 +65,35 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  linux:
+    name: Linux x64
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test Telnet and the DOS door
+        run: ctest --test-dir build --output-on-failure --no-tests=error
+      - name: Package and test the installed Linux host
+        run: |
+          cmake --install build --component mdoor --prefix "$PWD/stage"
+          tar -C stage -czf mdoor-linux-x64.tar.gz mdoor README.md LICENSE libdosbox examples
+          mkdir unpacked
+          tar -C unpacked -xzf mdoor-linux-x64.tar.gz
+          python3 tests/session.py unpacked/mdoor
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mdoor-linux-x64
+          path: mdoor-linux-x64.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+
   release:
-    needs: windows
+    needs: [windows, linux]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -76,17 +103,18 @@ jobs:
         with:
           pattern: mdoor-*
           merge-multiple: true
-      - name: Publish both architectures and matching sources
+      - name: Publish Windows and Linux packages and matching sources
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          assets=(mdoor-windows-x86.zip mdoor-windows-x64.zip mdoor-source.tar.gz libdosbox-source.tar.gz)
+          assets=(mdoor-windows-x86.zip mdoor-windows-x64.zip mdoor-linux-x64.tar.gz mdoor-source.tar.gz libdosbox-source.tar.gz)
           for zip in mdoor-windows-*.zip; do
             unzip -t "$zip"
           done
+          tar -tzf mdoor-linux-x64.tar.gz
           sha256sum "${assets[@]}" > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" "${assets[@]}" SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --verify-tag --title "mdoor $GITHUB_REF_NAME" \
-            --notes "Choose the Windows ZIP matching your Mystic build. See README.md inside for setup." \
+            --notes "Choose the Windows ZIP matching Mystic or the Linux x64 tarball. See README.md inside for setup." \
             --generate-notes
