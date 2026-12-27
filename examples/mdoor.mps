@@ -14,7 +14,7 @@ Var
 
 Begin
   If ServerType <> 2 Then Begin
-    MenuCmd('D3', Runner + '--telnet "%Pdoor32.sys" ' + Batch);
+    MenuCmd('D3', Runner + '--telnet "%Pdoor32.sys" ' + Batch + ' %N');
     Exit;
   End;
 
@@ -26,7 +26,7 @@ Begin
     Exit;
   End;
 
-  MenuCmd('DD', Runner + '--listen "%PDOOR.SYS" ' + Batch);
+  MenuCmd('DD', Runner + '--listen "%PDOOR.SYS" ' + Batch + ' %N');
   Port := 0;
   If FileExist(Ready) Then Begin
     fAssign(F, Ready, 64);

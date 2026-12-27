@@ -24,12 +24,13 @@ def expect(peer, data):
 
 
 @contextmanager
-def connect(root, batch, name):
+def connect(root, batch, name, number):
     node = root / name
     node.mkdir()
     drop = node / "DOOR.SYS"
     drop.write_bytes(name.encode() + b"\r\n")
-    subprocess.run([EXE, "--no-window", "--listen", drop, batch],
+    (node / f"NODE{number}.DAT").touch()
+    subprocess.run([EXE, "--no-window", "--listen", drop, batch, number],
                    check=True, timeout=20)
     marker = node / "MDOOR.PORT"
     port = int(marker.read_text())
@@ -66,8 +67,9 @@ def exercise(root, hangup):
     data = game / "GAME.DAT"
     data.write_bytes(b"-")
     batch = game / "GO.BAT"
-    batch.write_bytes(b"@echo off\r\nSHARING.COM\r\n")
-    with connect(root, batch, "A") as first, connect(root, batch, "B") as second:
+    batch.write_bytes(b"@echo off\r\nSET NODE=%1\r\n"
+                      b"IF EXIST D:\\NODE%NODE%.DAT SHARING.COM\r\n")
+    with connect(root, batch, "A", "12") as first, connect(root, batch, "B", "23") as second:
         if hangup:
             first.close()
             wait_for_exit(root / "A")

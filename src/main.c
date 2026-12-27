@@ -73,7 +73,8 @@ static bool resolve(struct path *path, const wchar_t *file, char *program)
 
 enum mode { INHERITED, LISTENER, WORKER };
 
-static int execute(const wchar_t *drop, const wchar_t *batch, bool raw, enum mode mode)
+static int execute(const wchar_t *drop, const wchar_t *batch, const char *number,
+                   bool raw, enum mode mode)
 {
     struct path game, node;
     char program[16] = "C:\\";
@@ -92,17 +93,17 @@ static int execute(const wchar_t *drop, const wchar_t *batch, bool raw, enum mod
         }
     }
     if (mode == LISTENER)
-        return start_listener(node.directory, batch);
+        return start_listener(node.directory, batch, number);
 
     int code = LAUNCH_ERROR;
     WSADATA data;
     if (WSAStartup(MAKEWORD(2, 2), &data) == 0) {
         if (mode == WORKER)
-            code = serve_door(node.directory, game.utf8, program);
+            code = serve_door(node.directory, game.utf8, program, number);
         else {
             SOCKET s = read_socket(drop);
             if (s != INVALID_SOCKET) {
-                code = run_door(s, game.utf8, node.utf8, program, raw);
+                code = run_door(s, game.utf8, node.utf8, program, number, raw);
                 closesocket(s); /* Mystic still owns its handle. Never shut down the connection. */
             }
         }
@@ -144,11 +145,21 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command, int s
         freopen("CONOUT$", "w", stderr);
 
     int code = LAUNCH_ERROR;
-    if (!(raw && (telnet || mode != INHERITED)) && argc - i == 2 && wcsncmp(argv[i], L"--", 2))
-        code = execute(argv[i], argv[i + 1], raw, mode);
+    char number[126] = ""; /* libdosbox accepts a 125-byte command tail. */
+    bool valid = argc - i == 2;
+    if (argc - i == 3) {
+        const wchar_t *arg = argv[i + 2];
+        size_t n = wcsspn(arg, L"0123456789");
+        valid = n && n < sizeof number && !arg[n];
+        if (valid)
+            for (size_t j = 0; j < n; ++j)
+                number[j] = (char)arg[j];
+    }
+    if (valid && !(raw && (telnet || mode != INHERITED)) && wcsncmp(argv[i], L"--", 2))
+        code = execute(argv[i], argv[i + 1], number, raw, mode);
     else
-        fprintf(stderr, "Usage: mdoor [--no-window] [--telnet | --raw] door32.sys START.BAT\n"
-                        "       mdoor [--no-window] --listen DOOR.SYS START.BAT\n");
+        fprintf(stderr, "Usage: mdoor [--no-window] [--telnet | --raw] door32.sys START.BAT [node]\n"
+                        "       mdoor [--no-window] --listen DOOR.SYS START.BAT [node]\n");
     LocalFree(argv);
     return code;
 }

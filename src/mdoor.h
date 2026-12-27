@@ -14,8 +14,8 @@
 
 enum { LAUNCH_ERROR = 256, CONNECTION_ERROR = 257 };
 
-int start_listener(const wchar_t *node, const wchar_t *batch);
-int serve_door(const wchar_t *node, const char *game, const char *program);
+int start_listener(const wchar_t *node, const wchar_t *batch, const char *number);
+int serve_door(const wchar_t *node, const char *game, const char *program, const char *number);
 typedef SOCKET door_socket;
 #else
 enum { LAUNCH_ERROR = 125, CONNECTION_ERROR = 126 };
@@ -23,6 +23,7 @@ typedef int door_socket;
 #endif
 
 uintptr_t read_door32(FILE *file);
-int run_door(door_socket socket, const char *game, const char *node, const char *program, bool raw);
+int run_door(door_socket socket, const char *game, const char *node, const char *program,
+             const char *number, bool raw);
 
 #endif

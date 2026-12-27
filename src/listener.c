@@ -32,7 +32,7 @@ static HANDLE ready_event(DWORD pid)
  * a separate GUI process with NO inherited handles (including the SSH socket).
  * Publish its port to MPL only after the worker has copied the drops
  * and is listening. */
-int start_listener(const wchar_t *node, const wchar_t *batch)
+int start_listener(const wchar_t *node, const wchar_t *batch, const char *number)
 {
     wchar_t exe[MAX_PATH], ready[MAX_PATH], command[4 * MAX_PATH];
     DWORD len = GetModuleFileNameW(NULL, exe, MAX_PATH);
@@ -41,8 +41,8 @@ int start_listener(const wchar_t *node, const wchar_t *batch)
         GetLastError() != ERROR_FILE_NOT_FOUND)
         return LAUNCH_ERROR;
     int n = swprintf(command, 4 * MAX_PATH,
-                     L"\"%ls\" --no-window --worker \"%ls\\DOOR.SYS\" \"%ls\"",
-                     exe, node, batch);
+                     L"\"%ls\" --no-window --worker \"%ls\\DOOR.SYS\" \"%ls\" %hs",
+                     exe, node, batch, number);
     if (n <= 0 || n >= 4 * MAX_PATH)
         return LAUNCH_ERROR;
 
@@ -184,7 +184,7 @@ done:
     return client;
 }
 
-int serve_door(const wchar_t *node, const char *game, const char *program)
+int serve_door(const wchar_t *node, const char *game, const char *program, const char *number)
 {
     wchar_t dir[MAX_PATH];
     if (!snapshot_path(dir, node, GetCurrentProcessId()) || !CreateDirectoryW(dir, NULL))
@@ -197,7 +197,7 @@ int serve_door(const wchar_t *node, const char *game, const char *program)
         && copy_drops(node, dir)) {
         client = wait_for_mystic(node, dir);
         if (client != INVALID_SOCKET)
-            code = run_door(client, game, utf8, program, false);
+            code = run_door(client, game, utf8, program, number, false);
     }
     cleanup(dir);
     if (client != INVALID_SOCKET)

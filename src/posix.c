@@ -94,7 +94,7 @@ static void cleanup(DIR *dir, const char *path)
     rmdir(path);
 }
 
-static int serve(const char *node, const char *game, const char *program)
+static int serve(const char *node, const char *game, const char *program, const char *number)
 {
     char path[PATH_MAX];
     int len = snprintf(path, sizeof path, "%s/mdoor-XXXXXX", node);
@@ -133,7 +133,7 @@ static int serve(const char *node, const char *game, const char *program)
     close(listener);
     listener = -1;
     if (client >= 0)
-        code = run_door(client, game, path, program, false);
+        code = run_door(client, game, path, program, number, false);
 done:
     if (marker >= 0) {
         struct stat own, current;
@@ -179,9 +179,15 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--no-window"))
             break;
     }
-    if (argc - i != 2 || !strncmp(argv[i], "--", 2) || (raw && (telnet || listener))) {
-        fprintf(stderr, "Usage: mdoor [--telnet | --raw] door32.sys START.BAT\n"
-                        "       mdoor --listen DOOR.SYS START.BAT\n");
+    const char *number = argc - i == 3 ? argv[i + 2] : NULL;
+    bool valid = argc - i == 2;
+    if (number) {
+        size_t n = strspn(number, "0123456789");
+        valid = n && n <= 125 && !number[n];
+    }
+    if (!valid || !strncmp(argv[i], "--", 2) || (raw && (telnet || listener))) {
+        fprintf(stderr, "Usage: mdoor [--telnet | --raw] door32.sys START.BAT [node]\n"
+                        "       mdoor --listen DOOR.SYS START.BAT [node]\n");
         return LAUNCH_ERROR;
     }
     char node[PATH_MAX], game[PATH_MAX], program[16];
@@ -208,9 +214,9 @@ int main(int argc, char **argv)
             close(nullfd);
     }
     if (listener)
-        return serve(node, game, program);
+        return serve(node, game, program, number);
     int s = inherited_socket(argv[i]);
     if (s < 0)
         return LAUNCH_ERROR;
-    return run_door(s, game, node, program, raw);
+    return run_door(s, game, node, program, number, raw);
 }

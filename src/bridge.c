@@ -203,7 +203,8 @@ static int carrier_present(void *context)
     return !stop_requested(context);
 }
 
-int run_door(door_socket socket, const char *game, const char *node, const char *program, bool raw)
+int run_door(door_socket socket, const char *game, const char *node, const char *program,
+             const char *number, bool raw)
 {
     const libdosbox_api_v2 *api = libdosbox_get_api(LIBDOSBOX_ABI_V2);
     struct bridge b = {0};
@@ -227,6 +228,7 @@ int run_door(door_socket socket, const char *game, const char *node, const char 
     launch.drives = drives;
     launch.drive_count = 2;
     launch.program = program;
+    launch.arguments = number;
     launch.clock = &clock;
     launch.serial = &serial;
     launch.stop_requested = stop_requested;

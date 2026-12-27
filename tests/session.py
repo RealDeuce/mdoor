@@ -33,6 +33,12 @@ def direct(node, batch):
         assert subprocess.call([EXE, drop, batch]) == 125
         drop.write_bytes(f"2\r\n{mystic.fileno()}\r\n".encode())
         mystic.settimeout(5)
+        probe = batch.with_name("NODE.BAT")
+        probe.write_bytes(b"@echo off\r\nIF \"%1\"==\"37\" echo ok>NODE.TXT\r\n")
+        for number, status in [("%N", 125), ("37", 0)]:
+            assert subprocess.call([EXE, drop, probe, number], pass_fds=[mystic.fileno()]) == status
+        receive(caller, OPENING)
+        assert probe.with_suffix(".TXT").exists()
         for option, payload in [("--telnet", WIRE), ("--raw", DATA)]:
             cmd = [EXE, "--no-window", option, drop, batch]
             with subprocess.Popen(cmd, pass_fds=[mystic.fileno()]) as proc:

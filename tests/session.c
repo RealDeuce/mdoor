@@ -146,6 +146,8 @@ static void test_listener(const char *wire)
 {
     char raw[] = "mdoor.exe --listen --raw \"node files\\DOOR.SYS\" \"game files\\go.bat\"";
     expect_exit(launch_command(raw), LAUNCH_ERROR);
+    char invalid[] = "mdoor.exe --listen \"node files\\DOOR.SYS\" \"game files\\go.bat\" %N";
+    expect_exit(launch_command(invalid), LAUNCH_ERROR);
     write_file(PORT_FILE, "1\r\n");
     expect_exit(launch_listener(), LAUNCH_ERROR);
     CHECK(DeleteFileA(PORT_FILE));
@@ -210,8 +212,8 @@ int main(void)
     write_file(drop, records);
 
     /* An overlapping mapping still permits writes through C. */
-    write_file("node files\\same.bat", "@echo off\r\nif exist D:\\OTHER.TXT echo yes>C:\\MARK.TXT\r\n");
-    char same[] = "mdoor.exe \"node files\\door32.sys\" \"node files\\same.bat\"";
+    write_file("node files\\same.bat", "@echo off\r\nif \"%1\"==\"37\" if exist D:\\OTHER.TXT echo yes>C:\\MARK.TXT\r\n");
+    char same[] = "mdoor.exe \"node files\\door32.sys\" \"node files\\same.bat\" 37";
     expect_exit(launch_command(same), 0);
     expect_binary(caller);
     CHECK(DeleteFileA("node files\\MARK.TXT"));

@@ -78,10 +78,7 @@ own drop files on `D:`. mdoor uses libdosbox's DOS file sharing modes
 and byte-range locks. The game must use them to coordinate updates.
 
 - Enable multi-node operation in the game and configure any per-node
-  work files it requires. If it needs a node number on its command line,
-  you can name the batch files `GO1.BAT`, `GO2.BAT`, etc. and use
-  `GO%N.BAT` in the Mystic door command. Mystic expands `%N` to the
-  current node number.
+  work files it requires. One `START.BAT` can serve every node.
 - Use a filesystem that supports byte-range locks. Initialize the game's
   data files before opening the door. Keep shared filenames and directories
   stable during play. Schedule upgrades and file replacement for downtime.
@@ -98,6 +95,19 @@ If the door drives COM1 itself, a typical batch file is
 @echo off
 C:\GAME.EXE D:\DOOR.SYS
 ```
+
+If the door also needs a **node number**, use `%1` in the batch file.
+The supplied MPL scripts and Telnet commands below pass Mystic's `%N`
+to mdoor. On node 12, for example, the following runs
+`C:\GAME.EXE D:\DOOR.SYS 12`.
+
+```bat
+@echo off
+C:\GAME.EXE D:\DOOR.SYS %1
+```
+
+For a game that reads an environment variable, put `SET NODE=%1` before
+starting the game. Substitute the variable name the game expects.
 
 If the game expects a **FOSSIL driver**, load a DOS driver that supports
 an emulated UART before starting the game. Both run in the same DOS machine.
@@ -147,17 +157,18 @@ Program** and put the line for your platform in the **Data** field.
 On Windows use
 
 ```text
-C:\MYSTIC\MDOOR.EXE --no-window --telnet "%Pdoor32.sys" "C:\DOORS\GAME\START.BAT"
+C:\MYSTIC\MDOOR.EXE --no-window --telnet "%Pdoor32.sys" "C:\DOORS\GAME\START.BAT" %N
 ```
 
 On Linux use
 
 ```text
-/opt/mdoor/mdoor --telnet "%Pdoor32.sys" "/opt/doors/game/START.BAT"
+/opt/mdoor/mdoor --telnet "%Pdoor32.sys" "/opt/doors/game/START.BAT" %N
 ```
 
-Keep `%P` as written. [Mystic expands it](https://wiki.mysticbbs.com/doku.php?id=menu_commands#external_doors)
-to the current node's temporary directory with a trailing separator. D3
+[Mystic expands](https://wiki.mysticbbs.com/doku.php?id=menu_commands#external_doors)
+`%P` to the node's temporary directory with a trailing separator and
+`%N` to the node number. Keep both codes as written in the menu. D3
 creates the drop files and passes the connected socket to mdoor. Running
 the same command at a shell prompt with an old drop file won't reproduce
 that handoff.
@@ -184,7 +195,7 @@ SSH from Telnet. The script checks Mystic's `ServerType` at the menu
 instead. Telnet takes the direct D3 path. SSH (`ServerType = 2`) takes
 the following steps.
 
-1. `DD` runs mdoor with `--listen`, `"%PDOOR.SYS"` and the batch file path.
+1. `DD` runs mdoor with `--listen`, `"%PDOOR.SYS"`, the batch file path and `%N`.
    mdoor copies the node's regular files into a temporary subdirectory
    and starts a background worker on a free TCP port on `127.0.0.1`.
    The launcher writes the port number to `MDOOR.PORT` in the node folder
@@ -203,18 +214,19 @@ level only, skipping links and subdirectories. Keep large files elsewhere.
 Use this on a trusted host. The local listener accepts the first
 loopback client without authenticating it. No port forwarding is needed.
 
-The Win32, Win64 and Linux x64 A48 MPL compilers accept their respective
-scripts. Automated tests exercise the mdoor side of both handoffs. A live
-Mystic SSH session, including binary transfers through Mystic's outbound
-Telnet client, still needs verification.
+Automated tests exercise the mdoor side of both handoffs. A live Mystic
+SSH session, including binary transfers through Mystic's outbound Telnet
+client, still needs verification.
 
 ## Options and troubleshooting
 
 ```text
-mdoor [--no-window] [--telnet | --raw] door32.sys START.BAT
-mdoor [--no-window] --listen DOOR.SYS START.BAT
+mdoor [--no-window] [--telnet | --raw] door32.sys START.BAT [node]
+mdoor [--no-window] --listen DOOR.SYS START.BAT [node]
 ```
 
+- `node` is an optional decimal node number. mdoor passes it to the DOS
+  batch file as `%1` on both launch paths.
 - `--telnet` is the default. At every launch, mdoor sends `DO BINARY` and
   `WILL BINARY` to request eight-bit data in both directions. It starts the
   game without waiting for a reply, preserves CR NUL and escapes data IACs.
